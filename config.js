@@ -5,17 +5,12 @@ window.SHOP = {
   currency: "FCFA"
 };
 
-// Colle ici la configuration Firebase (voir le guide).
-// Tant que c'est "null", le site tourne en mode démo avec des produits d'exemple.
-window.FIREBASE_CONFIG = null;
-
-/* Exemple de ce qu'il faut coller à la place de null :
+// Configuration Firebase du projet terangashop-f1916
 window.FIREBASE_CONFIG = {
-  apiKey: "...",
-  authDomain: "...firebaseapp.com",
-  projectId: "...",
-  storageBucket: "...",
-  messagingSenderId: "...",
-  appId: "..."
+  apiKey: "AIzaSyBBydDWTPd5b1Fli7BQ1rze-G5XZJoGZ9w",
+  authDomain: "terangashop-f1916.firebaseapp.com",
+  projectId: "terangashop-f1916",
+  storageBucket: "terangashop-f1916.firebasestorage.app",
+  messagingSenderId: "108719979623",
+  appId: "1:108719979623:web:fc2966b3731d7263e1e8c2"
 };
-*/

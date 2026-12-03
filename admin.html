@@ -1,0 +1,255 @@
+<!doctype html>
+<html lang="fr" translate="no">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="google" content="notranslate">
+<meta name="robots" content="noindex">
+<title>Admin Teranga Shop</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <div class="bar">
+    <div class="logo">Admin</div>
+    <div style="flex:1"></div>
+    <a href="index.html" class="btn ghost small" style="text-decoration:none">Voir la boutique</a>
+    <button class="btn ghost small" id="logout" hidden>Déconnexion</button>
+  </div>
+</header>
+
+<div class="wrap">
+  <div class="box" id="noConfig" hidden>
+    <h2>Configuration manquante</h2>
+    <p class="muted">Colle ta configuration Firebase dans le fichier <b>config.js</b> pour activer l'administration.</p>
+  </div>
+
+  <div class="box" id="loginBox" hidden>
+    <h2>Connexion</h2>
+    <label>Email<input id="email" type="email" autocomplete="username"></label>
+    <label>Mot de passe<input id="password" type="password" autocomplete="current-password"></label>
+    <button class="btn" id="login">Se connecter</button>
+  </div>
+
+  <div id="app" hidden>
+    <div class="tabs">
+      <button id="tabP" class="on">Produits</button>
+      <button id="tabO">Commandes <span id="newCount"></span></button>
+    </div>
+
+    <section id="secP">
+      <div class="box">
+        <h2 id="formTitle">Ajouter un produit</h2>
+        <label>Nom du produit<input id="pName" placeholder="Ex : Robe wax"></label>
+        <div class="two">
+          <label>Prix (FCFA)<input id="pPrice" type="number" inputmode="numeric" min="0"></label>
+          <label>Stock (quantité)<input id="pStock" type="number" inputmode="numeric" min="0"></label>
+        </div>
+        <label>Catégorie<input id="pCat" list="catList" placeholder="Ex : Vêtements"></label>
+        <datalist id="catList"></datalist>
+        <label>Description<textarea id="pDesc" placeholder="Tailles, couleurs, matière..."></textarea></label>
+        <label>Photo<input id="pFile" type="file" accept="image/*"></label>
+        <img id="pPreview" class="preview" alt="Aperçu">
+        <label style="display:flex;gap:8px;align-items:center"><input id="pActive" type="checkbox" checked> Visible dans la boutique</label>
+        <div style="display:flex;gap:8px;flex-wrap:wrap">
+          <button class="btn" id="pSave">Enregistrer</button>
+          <button class="btn ghost" id="pCancel" hidden>Annuler la modification</button>
+        </div>
+      </div>
+      <div class="box">
+        <h2>Mes produits <span class="muted" id="pCount"></span></h2>
+        <div id="plist"></div>
+      </div>
+    </section>
+
+    <section id="secO" hidden>
+      <div class="box">
+        <h2>Commandes</h2>
+        <div id="olist"></div>
+      </div>
+    </section>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script src="config.js"></script>
+<script type="module">
+const SHOP = window.SHOP, CFG = window.FIREBASE_CONFIG;
+const FB = "https://www.gstatic.com/firebasejs/10.12.2/";
+const $ = id => document.getElementById(id);
+const fmt = n => Number(n || 0).toLocaleString("fr-FR") + " " + SHOP.currency;
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const phoneDigits = p => { const d = String(p || "").replace(/\D/g, ""); return d.length === 9 ? "221" + d : d; };
+
+function toast(msg) {
+  const t = $("toast"); t.textContent = msg; t.classList.add("show");
+  clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove("show"), 2600);
+}
+const fail = e => toast(e && e.code === "permission-denied" ? "Action refusée : connecte-toi avec le compte administrateur." : "Erreur : " + (e && e.message ? e.message : "réessaie"));
+
+if (!CFG) {
+  $("noConfig").hidden = false;
+} else {
+  const appMod = await import(FB + "firebase-app.js");
+  const authMod = await import(FB + "firebase-auth.js");
+  const fs = await import(FB + "firebase-firestore.js");
+  const app = appMod.initializeApp(CFG);
+  const auth = authMod.getAuth(app);
+  const db = fs.getFirestore(app);
+
+  let products = [], orders = [], editId = null, editImage = null, newImage = null, unsubP = null, unsubO = null;
+
+  // ----- Connexion -----
+  $("login").onclick = async () => {
+    try { await authMod.signInWithEmailAndPassword(auth, $("email").value.trim(), $("password").value); }
+    catch (e) { toast("Email ou mot de passe incorrect"); }
+  };
+  $("logout").onclick = () => authMod.signOut(auth);
+
+  authMod.onAuthStateChanged(auth, user => {
+    $("loginBox").hidden = !!user; $("app").hidden = !user; $("logout").hidden = !user;
+    if (unsubP) { unsubP(); unsubP = null; } if (unsubO) { unsubO(); unsubO = null; }
+    if (!user) return;
+    unsubP = fs.onSnapshot(fs.collection(db, "products"), snap => {
+      products = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+      products.sort((a, b) => ((b.createdAt && b.createdAt.seconds) || 0) - ((a.createdAt && a.createdAt.seconds) || 0));
+      renderProducts();
+    }, fail);
+    unsubO = fs.onSnapshot(fs.query(fs.collection(db, "orders"), fs.orderBy("createdAt", "desc")), snap => {
+      orders = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+      renderOrders();
+    }, fail);
+  });
+
+  // ----- Onglets -----
+  const tab = which => {
+    $("secP").hidden = which !== "P"; $("secO").hidden = which !== "O";
+    $("tabP").className = which === "P" ? "on" : ""; $("tabO").className = which === "O" ? "on" : "";
+  };
+  $("tabP").onclick = () => tab("P"); $("tabO").onclick = () => tab("O");
+
+  // ----- Photo : réduite avant envoi pour rester légère -----
+  function resize(file) {
+    return new Promise((res, rej) => {
+      const img = new Image(), url = URL.createObjectURL(file);
+      img.onload = () => {
+        const max = 700, s = Math.min(1, max / Math.max(img.width, img.height));
+        const w = Math.round(img.width * s), h = Math.round(img.height * s);
+        const c = document.createElement("canvas"); c.width = w; c.height = h;
+        c.getContext("2d").drawImage(img, 0, 0, w, h);
+        URL.revokeObjectURL(url); res(c.toDataURL("image/jpeg", 0.72));
+      };
+      img.onerror = () => rej(new Error("Photo illisible"));
+      img.src = url;
+    });
+  }
+  $("pFile").onchange = async e => {
+    const f = e.target.files[0]; if (!f) return;
+    try { newImage = await resize(f); $("pPreview").src = newImage; $("pPreview").classList.add("show"); }
+    catch (err) { toast("Photo illisible, essaie une autre"); }
+  };
+
+  // ----- Formulaire produit -----
+  function resetForm() {
+    editId = null; editImage = null; newImage = null;
+    ["pName", "pPrice", "pStock", "pCat", "pDesc"].forEach(id => $(id).value = "");
+    $("pFile").value = ""; $("pActive").checked = true;
+    $("pPreview").classList.remove("show"); $("pPreview").removeAttribute("src");
+    $("formTitle").textContent = "Ajouter un produit"; $("pCancel").hidden = true; $("pSave").textContent = "Enregistrer";
+  }
+  $("pCancel").onclick = resetForm;
+
+  $("pSave").onclick = async () => {
+    const name = $("pName").value.trim(), price = Number($("pPrice").value), stock = Number($("pStock").value);
+    if (!name) return toast("Indique le nom du produit");
+    if (!(price >= 0) || $("pPrice").value === "") return toast("Indique le prix");
+    if (!(stock >= 0) || $("pStock").value === "") return toast("Indique le stock");
+    const data = { name, price, stock: Math.floor(stock), cat: $("pCat").value.trim(), desc: $("pDesc").value.trim(), active: $("pActive").checked, updatedAt: fs.serverTimestamp() };
+    if (newImage) data.image = newImage;
+    $("pSave").disabled = true;
+    try {
+      if (editId) await fs.setDoc(fs.doc(db, "products", editId), data, { merge: true });
+      else await fs.addDoc(fs.collection(db, "products"), { ...data, createdAt: fs.serverTimestamp() });
+      toast(editId ? "Produit modifié" : "Produit ajouté"); resetForm();
+    } catch (e) { fail(e); }
+    $("pSave").disabled = false;
+  };
+
+  function renderProducts() {
+    $("pCount").textContent = "(" + products.length + ")";
+    $("catList").innerHTML = [...new Set(products.map(p => p.cat).filter(Boolean))].map(c => `<option value="${esc(c)}">`).join("");
+    $("plist").innerHTML = products.length ? products.map(p => {
+      const s = Math.max(0, Number(p.stock || 0));
+      return `<div class="prow" data-id="${esc(p.id)}">
+        <div class="thumb">${p.image ? `<img src="${esc(p.image)}" alt="">` : "🛍️"}</div>
+        <div class="t"><div class="name">${esc(p.name)}</div>
+          <div class="price">${fmt(p.price)}</div>
+          <div class="muted" style="font-size:.85rem">${esc(p.cat || "Sans catégorie")} ${p.active === false ? '<span class="tag no">Masqué</span>' : ""}</div></div>
+        <div class="stk"><button data-a="minus">−</button><b>${s}</b><button data-a="plus">+</button></div>
+        <div class="acts"><button class="btn ghost small" data-a="edit">Modifier</button><button class="btn bad small" data-a="del">Supprimer</button></div>
+      </div>`;
+    }).join("") : '<p class="muted">Aucun produit. Ajoute le premier ci-dessus.</p>';
+  }
+
+  $("plist").addEventListener("click", async e => {
+    const b = e.target.closest("button[data-a]"); if (!b) return;
+    const id = b.closest(".prow").dataset.id, p = products.find(x => x.id === id); if (!p) return;
+    try {
+      if (b.dataset.a === "plus") await fs.updateDoc(fs.doc(db, "products", id), { stock: fs.increment(1) });
+      else if (b.dataset.a === "minus") { if (Number(p.stock) > 0) await fs.updateDoc(fs.doc(db, "products", id), { stock: fs.increment(-1) }); }
+      else if (b.dataset.a === "del") { if (confirm("Supprimer « " + p.name + " » ?")) { await fs.deleteDoc(fs.doc(db, "products", id)); toast("Produit supprimé"); } }
+      else if (b.dataset.a === "edit") {
+        editId = id; editImage = p.image || null; newImage = null;
+        $("pName").value = p.name || ""; $("pPrice").value = p.price ?? ""; $("pStock").value = p.stock ?? "";
+        $("pCat").value = p.cat || ""; $("pDesc").value = p.desc || ""; $("pActive").checked = p.active !== false; $("pFile").value = "";
+        if (editImage) { $("pPreview").src = editImage; $("pPreview").classList.add("show"); } else $("pPreview").classList.remove("show");
+        $("formTitle").textContent = "Modifier le produit"; $("pCancel").hidden = false; $("pSave").textContent = "Enregistrer les changements";
+        window.scrollTo({ top: 0, behavior: "smooth" });
+      }
+    } catch (err) { fail(err); }
+  });
+
+  // ----- Commandes -----
+  function renderOrders() {
+    const nb = orders.filter(o => o.status === "nouvelle").length;
+    $("newCount").innerHTML = nb ? `<span class="tag new">${nb}</span>` : "";
+    $("olist").innerHTML = orders.length ? orders.map(o => {
+      const d = o.createdAt && o.createdAt.toDate ? o.createdAt.toDate().toLocaleString("fr-FR") : "";
+      const tag = o.status === "nouvelle" ? '<span class="tag new">Nouvelle</span>' : o.status === "confirmée" ? '<span class="tag ok">Confirmée</span>' : '<span class="tag no">Annulée</span>';
+      const lines = (o.items || []).map(i => `${esc(i.name)} x${esc(i.qty)} : ${fmt(i.price * i.qty)}`).join("\n");
+      const wa = phoneDigits(o.phone);
+      return `<div class="ord" data-id="${esc(o.id)}">
+        <div><b>${esc(o.id)}</b> ${tag} <span class="muted">${esc(d)}</span></div>
+        <div>${esc(o.name)} · <a href="tel:${esc(o.phone)}">${esc(o.phone)}</a></div>
+        <div class="muted">${esc(o.address)}</div>
+        <pre>${lines}</pre>
+        <div><b>Total : ${fmt(o.total)}</b></div>
+        <div style="display:flex;gap:6px;flex-wrap:wrap">
+          ${o.status === "nouvelle" ? '<button class="btn small" data-a="ok">Confirmer (retire du stock)</button><button class="btn ghost small" data-a="no">Annuler</button>' : ""}
+          ${wa ? `<a class="btn ghost small" style="text-decoration:none" target="_blank" rel="noopener" href="https://wa.me/${esc(wa)}">Écrire au client</a>` : ""}
+        </div></div>`;
+    }).join("") : '<p class="muted">Aucune commande pour le moment.</p>';
+  }
+
+  $("olist").addEventListener("click", async e => {
+    const b = e.target.closest("button[data-a]"); if (!b) return;
+    const id = b.closest(".ord").dataset.id, o = orders.find(x => x.id === id); if (!o) return;
+    b.disabled = true;
+    try {
+      if (b.dataset.a === "ok") {
+        for (const i of (o.items || [])) {
+          try { await fs.updateDoc(fs.doc(db, "products", i.id), { stock: fs.increment(-Math.abs(Number(i.qty) || 0)) }); } catch (err) { /* produit supprimé */ }
+        }
+        await fs.updateDoc(fs.doc(db, "orders", id), { status: "confirmée" });
+        toast("Commande confirmée, stock mis à jour");
+      } else if (b.dataset.a === "no") {
+        await fs.updateDoc(fs.doc(db, "orders", id), { status: "annulée" });
+        toast("Commande annulée");
+      }
+    } catch (err) { fail(err); b.disabled = false; }
+  });
+}
+</script>
+</body>
+</html>
