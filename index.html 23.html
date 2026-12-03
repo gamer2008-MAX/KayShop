@@ -1,0 +1,207 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Teranga Shop</title>
+<style>
+  :root {
+    --bg: #faf9f7;
+    --card: #ffffff;
+    --fg: #1c1b19;
+    --muted: #6b6963;
+    --line: #e6e3dd;
+    --accent: #0b7a4b;
+    --accent-fg: #ffffff;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; background: var(--bg); color: var(--fg); }
+  header { position: sticky; top: 0; z-index: 10; background: var(--card); border-bottom: 1px solid var(--line); }
+  .bar { max-width: 1100px; margin: 0 auto; padding: 12px 16px; display: flex; align-items: center; gap: 12px; }
+  .logo { font-weight: 800; font-size: 1.25rem; letter-spacing: -0.02em; }
+  .search { flex: 1; min-width: 0; padding: 10px 14px; border: 1px solid var(--line); border-radius: 8px; font-size: 1rem; background: var(--bg); color: var(--fg); }
+  .cart-btn { position: relative; border: 0; background: var(--accent); color: var(--accent-fg); padding: 10px 14px; border-radius: 8px; font-weight: 600; cursor: pointer; }
+  .cart-btn span { background: #fff; color: var(--accent); border-radius: 10px; padding: 1px 7px; margin-left: 6px; font-size: .85rem; }
+  main { max-width: 1100px; margin: 0 auto; padding: 20px 16px 80px; }
+  .hero { padding: 28px 0 8px; }
+  .hero h1 { margin: 0 0 6px; font-size: clamp(1.6rem, 5vw, 2.4rem); letter-spacing: -0.02em; }
+  .hero p { margin: 0; color: var(--muted); }
+  .cats { display: flex; gap: 8px; overflow-x: auto; padding: 16px 0; }
+  .cats button { border: 1px solid var(--line); background: var(--card); color: var(--fg); padding: 8px 14px; border-radius: 999px; cursor: pointer; white-space: nowrap; font-size: .95rem; }
+  .cats button.on { background: var(--fg); color: var(--bg); border-color: var(--fg); }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 14px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; overflow: hidden; display: flex; flex-direction: column; }
+  .img { aspect-ratio: 1; background: linear-gradient(135deg, #d9efe3, #f3e9d6); display: grid; place-items: center; font-size: 2.6rem; }
+  .img img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .info { padding: 10px 12px 12px; display: flex; flex-direction: column; gap: 4px; flex: 1; }
+  .name { font-weight: 600; font-size: .95rem; }
+  .price { color: var(--accent); font-weight: 700; }
+  .add { margin-top: auto; border: 1px solid var(--accent); background: transparent; color: var(--accent); padding: 8px; border-radius: 8px; font-weight: 600; cursor: pointer; }
+  .add:hover { background: var(--accent); color: var(--accent-fg); }
+  .empty { color: var(--muted); padding: 30px 0; }
+  /* Panier */
+  .drawer { position: fixed; inset: 0; background: rgba(0,0,0,.45); display: none; z-index: 20; }
+  .drawer.open { display: block; }
+  .panel { position: absolute; right: 0; top: 0; bottom: 0; width: min(420px, 100%); background: var(--card); display: flex; flex-direction: column; }
+  .panel h2 { margin: 0; padding: 16px; border-bottom: 1px solid var(--line); display: flex; justify-content: space-between; align-items: center; font-size: 1.1rem; }
+  .panel h2 button { border: 0; background: none; font-size: 1.4rem; cursor: pointer; color: var(--fg); }
+  .items { flex: 1; overflow-y: auto; padding: 8px 16px; }
+  .line { display: flex; gap: 10px; align-items: center; padding: 10px 0; border-bottom: 1px solid var(--line); }
+  .line .t { flex: 1; min-width: 0; }
+  .qty { display: flex; align-items: center; gap: 8px; }
+  .qty button { width: 28px; height: 28px; border-radius: 6px; border: 1px solid var(--line); background: var(--bg); color: var(--fg); cursor: pointer; }
+  .foot { padding: 16px; border-top: 1px solid var(--line); display: grid; gap: 10px; }
+  .foot input { padding: 10px; border: 1px solid var(--line); border-radius: 8px; font-size: 1rem; background: var(--bg); color: var(--fg); }
+  .total { display: flex; justify-content: space-between; font-weight: 700; font-size: 1.1rem; }
+  .order { border: 0; background: #25d366; color: #063d1c; padding: 14px; border-radius: 8px; font-weight: 700; font-size: 1rem; cursor: pointer; }
+  footer { text-align: center; color: var(--muted); padding: 24px 16px; font-size: .9rem; }
+</style>
+</head>
+<body>
+<header>
+  <div class="bar">
+    <div class="logo" id="shopName"></div>
+    <input class="search" id="search" type="search" placeholder="Rechercher un produit">
+    <button class="cart-btn" id="openCart">Panier<span id="count">0</span></button>
+  </div>
+</header>
+
+<main>
+  <section class="hero">
+    <h1>Bienvenue chez Teranga Shop</h1>
+    <p>Livraison rapide. Commande simple par WhatsApp.</p>
+  </section>
+  <div class="cats" id="cats"></div>
+  <div class="grid" id="grid"></div>
+</main>
+
+<footer>© <span id="year"></span> <span id="shopName2"></span>. Tous droits réservés.</footer>
+
+<div class="drawer" id="drawer">
+  <div class="panel">
+    <h2>Mon panier <button id="closeCart" aria-label="Fermer">×</button></h2>
+    <div class="items" id="items"></div>
+    <div class="foot">
+      <div class="total"><span>Total</span><span id="total"></span></div>
+      <input id="clientName" placeholder="Votre nom">
+      <input id="clientAddr" placeholder="Adresse de livraison">
+      <button class="order" id="order">Commander sur WhatsApp</button>
+    </div>
+  </div>
+</div>
+
+<script>
+// ========= À MODIFIER =========
+const SHOP_NAME = "Teranga Shop";
+const WHATSAPP = "221769438587";   // ton numéro, avec indicatif, sans + ni espaces
+const CURRENCY = "FCFA";
+
+// Ajoute tes produits ici. "image" : lien ou nom de fichier (ex: "photos/robe.jpg"). Laisse "" pour une icône.
+const PRODUCTS = [
+  { id: 1, name: "Robe wax",         price: 15000, cat: "Vêtements",  emoji: "👗", image: "" },
+  { id: 2, name: "Chemise homme",    price: 12000, cat: "Vêtements",  emoji: "👔", image: "" },
+  { id: 3, name: "Baskets",          price: 22000, cat: "Chaussures", emoji: "👟", image: "" },
+  { id: 4, name: "Sandales cuir",    price: 9000,  cat: "Chaussures", emoji: "🩴", image: "" },
+  { id: 5, name: "Sac à main",       price: 18000, cat: "Accessoires",emoji: "👜", image: "" },
+  { id: 6, name: "Montre",           price: 25000, cat: "Accessoires",emoji: "⌚", image: "" },
+  { id: 7, name: "Écouteurs",        price: 8000,  cat: "Électronique",emoji: "🎧", image: "" },
+  { id: 8, name: "Chargeur rapide",  price: 5000,  cat: "Électronique",emoji: "🔌", image: "" }
+];
+// ==============================
+
+const $ = id => document.getElementById(id);
+const fmt = n => n.toLocaleString("fr-FR") + " " + CURRENCY;
+let cart = {};
+try { cart = JSON.parse(localStorage.getItem("cart") || "{}"); } catch (e) {}
+let cat = "Tout", query = "";
+
+$("shopName").textContent = SHOP_NAME;
+$("shopName2").textContent = SHOP_NAME;
+$("year").textContent = new Date().getFullYear();
+document.title = SHOP_NAME;
+
+function save() { try { localStorage.setItem("cart", JSON.stringify(cart)); } catch (e) {} }
+
+function renderCats() {
+  const cats = ["Tout", ...new Set(PRODUCTS.map(p => p.cat))];
+  $("cats").innerHTML = "";
+  cats.forEach(c => {
+    const b = document.createElement("button");
+    b.textContent = c;
+    if (c === cat) b.className = "on";
+    b.onclick = () => { cat = c; renderCats(); renderGrid(); };
+    $("cats").appendChild(b);
+  });
+}
+
+function renderGrid() {
+  const list = PRODUCTS.filter(p =>
+    (cat === "Tout" || p.cat === cat) &&
+    p.name.toLowerCase().includes(query.toLowerCase())
+  );
+  $("grid").innerHTML = list.length ? "" : '<p class="empty">Aucun produit trouvé.</p>';
+  list.forEach(p => {
+    const d = document.createElement("div");
+    d.className = "card";
+    d.innerHTML = `
+      <div class="img">${p.image ? `<img src="${p.image}" alt="${p.name}">` : p.emoji}</div>
+      <div class="info">
+        <div class="name">${p.name}</div>
+        <div class="price">${fmt(p.price)}</div>
+        <button class="add">Ajouter</button>
+      </div>`;
+    d.querySelector(".add").onclick = () => { cart[p.id] = (cart[p.id] || 0) + 1; save(); renderCart(); };
+    $("grid").appendChild(d);
+  });
+}
+
+function renderCart() {
+  const ids = Object.keys(cart);
+  let total = 0, count = 0;
+  $("items").innerHTML = ids.length ? "" : '<p class="empty">Votre panier est vide.</p>';
+  ids.forEach(id => {
+    const p = PRODUCTS.find(x => x.id == id);
+    if (!p) { delete cart[id]; return; }
+    const q = cart[id];
+    total += p.price * q; count += q;
+    const row = document.createElement("div");
+    row.className = "line";
+    row.innerHTML = `
+      <div class="t"><div class="name">${p.name}</div><div class="price">${fmt(p.price * q)}</div></div>
+      <div class="qty"><button data-a="-">−</button><span>${q}</span><button data-a="+">+</button></div>`;
+    row.querySelectorAll("button").forEach(b => b.onclick = () => {
+      cart[id] += b.dataset.a === "+" ? 1 : -1;
+      if (cart[id] <= 0) delete cart[id];
+      save(); renderCart();
+    });
+    $("items").appendChild(row);
+  });
+  $("total").textContent = fmt(total);
+  $("count").textContent = count;
+}
+
+$("search").oninput = e => { query = e.target.value; renderGrid(); };
+$("openCart").onclick = () => $("drawer").classList.add("open");
+$("closeCart").onclick = () => $("drawer").classList.remove("open");
+$("drawer").onclick = e => { if (e.target === $("drawer")) $("drawer").classList.remove("open"); };
+
+$("order").onclick = () => {
+  const ids = Object.keys(cart);
+  if (!ids.length) return alert("Votre panier est vide.");
+  const name = $("clientName").value.trim();
+  const addr = $("clientAddr").value.trim();
+  if (!name || !addr) return alert("Merci d'indiquer votre nom et votre adresse.");
+  let total = 0;
+  const lines = ids.map(id => {
+    const p = PRODUCTS.find(x => x.id == id);
+    total += p.price * cart[id];
+    return `- ${p.name} x${cart[id]} : ${fmt(p.price * cart[id])}`;
+  });
+  const msg = `Bonjour, je souhaite commander :\n${lines.join("\n")}\n\nTotal : ${fmt(total)}\nNom : ${name}\nAdresse : ${addr}`;
+  window.open(`https://wa.me/${WHATSAPP}?text=${encodeURIComponent(msg)}`, "_blank");
+};
+
+renderCats(); renderGrid(); renderCart();
+</script>
+</body>
+</html>
