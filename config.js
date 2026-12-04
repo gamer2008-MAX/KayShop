@@ -1,7 +1,8 @@
 // ===== CONFIGURATION DE TA BOUTIQUE =====
 window.SHOP = {
-  name: "Teranga Shop",
-  whatsapp: "221769438587",   // numéro WhatsApp qui reçoit les commandes (sans +)
+  name: "Kayshop",
+  theme: "violet",              // "violet", "orange" ou "noir"
+  whatsapp: "221772521460",   // numéro WhatsApp qui reçoit les commandes (sans +)
   currency: "FCFA"
 };
 
@@ -14,3 +15,6 @@ window.FIREBASE_CONFIG = {
   messagingSenderId: "108719979623",
   appId: "1:108719979623:web:fc2966b3731d7263e1e8c2"
 };
+
+// Applique le thème choisi
+document.documentElement.setAttribute("data-theme", window.SHOP.theme || "violet");
