@@ -1,0 +1,244 @@
+<!doctype html>
+<html lang="fr" translate="no">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="google" content="notranslate">
+<title>Teranga Shop</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <div class="bar">
+    <div class="logo" id="shopName"></div>
+    <input class="search" id="search" type="search" placeholder="Rechercher un produit">
+    <button class="cart-btn" id="openCart">Panier<span id="count">0</span></button>
+  </div>
+</header>
+
+<main>
+  <section class="hero">
+    <h1 id="heroTitle"></h1>
+    <p>Choisissez vos articles, validez le panier : la commande arrive directement sur WhatsApp.</p>
+  </section>
+  <div class="cats" id="cats"></div>
+  <div class="grid" id="grid"><p class="empty">Chargement...</p></div>
+</main>
+
+<footer>© <span id="year"></span> <span id="shopName2"></span>. Tous droits réservés.</footer>
+
+<div class="drawer" id="drawer">
+  <div class="panel">
+    <h2>Mon panier <button class="x" id="closeCart" aria-label="Fermer">×</button></h2>
+    <div class="items" id="items"></div>
+    <div class="foot">
+      <div class="total"><span>Total</span><span id="total"></span></div>
+      <input id="clientName" placeholder="Votre nom" autocomplete="name">
+      <input id="clientPhone" type="tel" placeholder="Votre téléphone" autocomplete="tel">
+      <input id="clientAddr" placeholder="Adresse de livraison" autocomplete="street-address">
+      <p class="note">Les frais de livraison vous sont confirmés sur WhatsApp. Paiement à la livraison ou Wave / Orange Money.</p>
+      <button class="order" id="order">Valider et commander sur WhatsApp</button>
+    </div>
+  </div>
+</div>
+
+<div class="modal" id="modal">
+  <div class="sheet">
+    <div class="big" id="mBig"></div>
+    <div class="body">
+      <h3 id="mName"></h3>
+      <div class="price" id="mPrice"></div>
+      <div id="mStock" class="muted"></div>
+      <p id="mDesc"></p>
+      <button class="add" id="mAdd">Ajouter au panier</button>
+      <button class="btn ghost" id="mClose">Fermer</button>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script src="config.js"></script>
+<script type="module">
+const SHOP = window.SHOP;
+const CFG = window.FIREBASE_CONFIG;
+const FB = "https://www.gstatic.com/firebasejs/10.12.2/";
+const $ = id => document.getElementById(id);
+const fmt = n => Number(n || 0).toLocaleString("fr-FR") + " " + SHOP.currency;
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+
+// Produits d'exemple, affichés tant que Firebase n'est pas configuré.
+const DEMO = [
+  { id: "d1", name: "Robe wax", price: 15000, stock: 8, cat: "Vêtements", emoji: "👗", desc: "Robe en tissu wax, plusieurs tailles." },
+  { id: "d2", name: "Chemise homme", price: 12000, stock: 3, cat: "Vêtements", emoji: "👔", desc: "Chemise en coton." },
+  { id: "d3", name: "Baskets", price: 22000, stock: 5, cat: "Chaussures", emoji: "👟", desc: "Baskets confortables." },
+  { id: "d4", name: "Sac à main", price: 18000, stock: 0, cat: "Accessoires", emoji: "👜", desc: "Sac en cuir." },
+  { id: "d5", name: "Écouteurs", price: 8000, stock: 12, cat: "Électronique", emoji: "🎧", desc: "Écouteurs avec micro." }
+];
+
+let products = [], cart = {}, cat = "Tout", query = "", db = null, fs = null, openId = null;
+try { cart = JSON.parse(localStorage.getItem("ts_cart") || "{}"); } catch (e) {}
+const save = () => { try { localStorage.setItem("ts_cart", JSON.stringify(cart)); } catch (e) {} };
+const stockOf = p => Math.max(0, Number(p.stock ?? 0));
+const byId = id => products.find(p => p.id === id);
+
+function toast(msg) {
+  const t = $("toast"); t.textContent = msg; t.classList.add("show");
+  clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove("show"), 2200);
+}
+
+function visual(p) { return p.image ? `<img src="${esc(p.image)}" alt="${esc(p.name)}">` : esc(p.emoji || "🛍️"); }
+
+function renderCats() {
+  const cats = ["Tout", ...new Set(products.map(p => p.cat).filter(Boolean))];
+  if (!cats.includes(cat)) cat = "Tout";
+  $("cats").innerHTML = "";
+  cats.forEach(c => {
+    const b = document.createElement("button");
+    b.textContent = c;
+    if (c === cat) b.className = "on";
+    b.onclick = () => { cat = c; renderCats(); renderGrid(); };
+    $("cats").appendChild(b);
+  });
+}
+
+function renderGrid() {
+  const q = query.trim().toLowerCase();
+  const list = products.filter(p => (cat === "Tout" || p.cat === cat) && String(p.name).toLowerCase().includes(q));
+  if (!list.length) { $("grid").innerHTML = '<p class="empty">Aucun produit pour le moment.</p>'; return; }
+  $("grid").innerHTML = list.map(p => {
+    const s = stockOf(p);
+    const badge = s === 0 ? '<span class="badge out">Épuisé</span>' : s <= 5 ? `<span class="badge">Plus que ${s}</span>` : "";
+    return `<div class="card" data-id="${esc(p.id)}">
+      <div class="img" data-open="1">${visual(p)}${badge}</div>
+      <div class="info">
+        <div class="name" data-open="1" style="cursor:pointer">${esc(p.name)}</div>
+        <div class="price">${fmt(p.price)}</div>
+        <button class="add" data-add="1" ${s === 0 ? "disabled" : ""}>${s === 0 ? "Épuisé" : "Ajouter"}</button>
+      </div></div>`;
+  }).join("");
+}
+
+$("grid").addEventListener("click", e => {
+  const card = e.target.closest(".card"); if (!card) return;
+  const id = card.dataset.id;
+  if (e.target.closest("[data-add]")) addToCart(id);
+  else if (e.target.closest("[data-open]")) openModal(id);
+});
+
+function addToCart(id) {
+  const p = byId(id); if (!p) return;
+  const s = stockOf(p), q = (cart[id] || 0) + 1;
+  if (s === 0) return toast("Produit épuisé");
+  if (q > s) return toast("Stock limité à " + s);
+  cart[id] = q; save(); renderCart(); toast("Ajouté au panier");
+}
+
+function openModal(id) {
+  const p = byId(id); if (!p) return;
+  openId = id; const s = stockOf(p);
+  $("mBig").innerHTML = visual(p);
+  $("mName").textContent = p.name;
+  $("mPrice").textContent = fmt(p.price);
+  $("mStock").textContent = s === 0 ? "Épuisé" : s <= 5 ? `Plus que ${s} en stock` : "En stock";
+  $("mDesc").textContent = p.desc || "";
+  $("mAdd").disabled = s === 0;
+  $("mAdd").textContent = s === 0 ? "Épuisé" : "Ajouter au panier";
+  $("modal").classList.add("open");
+}
+$("mAdd").onclick = () => { if (openId) addToCart(openId); };
+$("mClose").onclick = () => $("modal").classList.remove("open");
+$("modal").onclick = e => { if (e.target === $("modal")) $("modal").classList.remove("open"); };
+
+function renderCart() {
+  let total = 0, count = 0, html = "";
+  for (const id of Object.keys(cart)) {
+    const p = byId(id);
+    if (!p) { if (products.length) delete cart[id]; continue; }
+    const s = stockOf(p);
+    if (s === 0) { delete cart[id]; continue; }
+    if (cart[id] > s) cart[id] = s;
+    const q = cart[id]; total += p.price * q; count += q;
+    html += `<div class="line" data-id="${esc(id)}">
+      <div class="thumb">${visual(p)}</div>
+      <div class="t"><div class="name">${esc(p.name)}</div><div class="price">${fmt(p.price * q)}</div></div>
+      <div class="qty"><button data-a="-">−</button><span>${q}</span><button data-a="+">+</button></div></div>`;
+  }
+  $("items").innerHTML = html || '<p class="empty">Votre panier est vide.</p>';
+  $("total").textContent = fmt(total);
+  $("count").textContent = count;
+  save();
+}
+
+$("items").addEventListener("click", e => {
+  const b = e.target.closest("button[data-a]"); if (!b) return;
+  const id = b.closest(".line").dataset.id;
+  if (b.dataset.a === "+") { addToCart(id); return; }
+  cart[id] = (cart[id] || 1) - 1;
+  if (cart[id] <= 0) delete cart[id];
+  renderCart();
+});
+
+$("search").oninput = e => { query = e.target.value; renderGrid(); };
+$("openCart").onclick = () => $("drawer").classList.add("open");
+$("closeCart").onclick = () => $("drawer").classList.remove("open");
+$("drawer").onclick = e => { if (e.target === $("drawer")) $("drawer").classList.remove("open"); };
+
+try {
+  ["clientName", "clientPhone", "clientAddr"].forEach(id => { $(id).value = localStorage.getItem("ts_" + id) || ""; });
+} catch (e) {}
+
+$("order").onclick = async () => {
+  const ids = Object.keys(cart).filter(id => byId(id));
+  if (!ids.length) return toast("Votre panier est vide");
+  const name = $("clientName").value.trim(), phone = $("clientPhone").value.trim(), addr = $("clientAddr").value.trim();
+  if (!name || !phone || !addr) return toast("Indiquez votre nom, téléphone et adresse");
+  try { localStorage.setItem("ts_clientName", name); localStorage.setItem("ts_clientPhone", phone); localStorage.setItem("ts_clientAddr", addr); } catch (e) {}
+
+  let total = 0;
+  const items = ids.map(id => { const p = byId(id); total += p.price * cart[id]; return { id, name: p.name, price: p.price, qty: cart[id] }; });
+  const ref = "TS-" + Math.random().toString(36).slice(2, 7).toUpperCase();
+  const lines = items.map(i => `• ${i.name} x${i.qty} : ${fmt(i.price * i.qty)}`).join("\n");
+  const msg = `Bonjour ${SHOP.name}, nouvelle commande ${ref}\n\n${lines}\n\nTotal : ${fmt(total)}\n\nNom : ${name}\nTéléphone : ${phone}\nAdresse : ${addr}`;
+
+  const btn = $("order"); btn.disabled = true; btn.textContent = "Envoi en cours...";
+  if (db) {
+    try {
+      await Promise.race([
+        fs.setDoc(fs.doc(db, "orders", ref), { items, total, name, phone, address: addr, status: "nouvelle", createdAt: fs.serverTimestamp() }),
+        new Promise(r => setTimeout(r, 2500))
+      ]);
+    } catch (e) { /* la commande part quand même sur WhatsApp */ }
+  }
+  cart = {}; save();
+  location.href = `https://wa.me/${SHOP.whatsapp}?text=${encodeURIComponent(msg)}`;
+};
+
+$("shopName").textContent = SHOP.name;
+$("shopName2").textContent = SHOP.name;
+$("heroTitle").textContent = "Bienvenue chez " + SHOP.name;
+$("year").textContent = new Date().getFullYear();
+document.title = SHOP.name;
+
+function setProducts(list) {
+  products = list.sort((a, b) => ((b.createdAt && b.createdAt.seconds) || 0) - ((a.createdAt && a.createdAt.seconds) || 0));
+  renderCats(); renderGrid(); renderCart();
+}
+
+if (CFG) {
+  try {
+    const appMod = await import(FB + "firebase-app.js");
+    fs = await import(FB + "firebase-firestore.js");
+    db = fs.getFirestore(appMod.initializeApp(CFG));
+    fs.onSnapshot(fs.collection(db, "products"),
+      snap => setProducts(snap.docs.map(d => ({ id: d.id, ...d.data() })).filter(p => p.active !== false)),
+      () => { $("grid").innerHTML = '<p class="empty">Impossible de charger les produits. Réessayez plus tard.</p>'; });
+  } catch (e) {
+    $("grid").innerHTML = '<p class="empty">Impossible de charger les produits. Vérifiez votre connexion.</p>';
+  }
+} else {
+  setProducts(DEMO.slice());
+}
+</script>
+</body>
+</html>
